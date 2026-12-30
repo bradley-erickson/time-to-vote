@@ -797,6 +797,31 @@ def placement_points():
     return points
 
 
+def placement_table():
+    """The old-style list: one row per vote-out (with its points), swaps and the
+    merge as marker rows, and whoever is still in at the bottom."""
+    names = {c["id"]: c for c in get_contestants()}
+
+    def nm(cid):
+        c = names.get(cid, {"name": cid})
+        return c.get("first_name") or c["name"]
+
+    rows, step = [], 1
+    for event in get_history():
+        label = (event.get("label") or "").lower()
+        if event.get("type") == "vote_out":
+            rows.append({"kind": "out", "points": step, "names": [nm(c) for c in event.get("contestants", [])],
+                         "episode": event.get("episode"), "note": event.get("note")})
+            step += 1
+        elif "swap" in label or "merge" in label:
+            rows.append({"kind": "marker", "label": event.get("label"), "episode": event.get("episode")})
+            step += 1
+    still_in = [nm(c["id"]) for c in get_active_contestants()]
+    if still_in:
+        rows.append({"kind": "in", "points": step, "names": still_in, "episode": None, "note": "Still in the game"})
+    return rows
+
+
 def title_counts():
     """How many episode titles each contestant has, from history 'Title' events."""
     counts = {}
@@ -860,4 +885,4 @@ def scores_page(request: Request, bonus: int = 3):
         if i == 0 or r["total"] != rows[i - 1]["total"]:
             rank = i + 1
         r["rank"] = rank
-    return templates.TemplateResponse(request, "scores.html", {"rows": rows, "bonus": bonus})
+    return templates.TemplateResponse(request, "scores.html", {"rows": rows, "bonus": bonus, "table": placement_table()})

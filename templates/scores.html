@@ -17,6 +17,13 @@
   .score-picks .win { color: var(--accent); white-space: nowrap; }
   .score-pts { font-weight: 700; min-width: 2.5rem; text-align: right; }
   .score-bonus { color: var(--ok); }
+  .place-table { width: 100%; border-collapse: collapse; margin-top: .75rem; font-size: 1.05rem; }
+  .place-table td { padding: .6rem .7rem; border-bottom: 1px solid var(--border); }
+  .place-table .pts { width: 3.5rem; font-weight: 800; color: var(--accent); font-size: 1.2rem; }
+  .place-table .ep { width: 4rem; color: var(--text-dim); }
+  .place-table .note { color: var(--text-dim); }
+  .place-table .marker td { text-align: center; color: var(--text-dim); text-transform: uppercase; letter-spacing: .08em; font-size: .85rem; background: var(--panel); }
+  .place-table .alive td { background: var(--panel); }
 </style>
 <a class="back-link" href="/">&larr; Home</a>
 <h1>Scoreboard</h1>
@@ -48,4 +55,21 @@
   </section>
 {% endfor %}
 </div>
+
+<h2 style="margin-top:2rem">Where the points come from</h2>
+<p class="subtitle">Everyone voted out in the same episode night shares a number. Swaps and the merge skip a number. Whoever's still in is worth the next number up.</p>
+<table class="place-table">
+  {% for t in table %}
+    {% if t.kind == 'marker' %}
+    <tr class="marker"><td colspan="4">&mdash; {{ t.label }}{% if t.episode %} (Ep {{ t.episode }}){% endif %} &mdash;</td></tr>
+    {% else %}
+    <tr{% if t.kind == 'in' %} class="alive"{% endif %}>
+      <td class="pts">{{ t.points }}</td>
+      <td><b>{{ t.names | join(', ') }}</b></td>
+      <td class="ep">{% if t.episode %}Ep {{ t.episode }}{% endif %}</td>
+      <td class="note">{{ t.note or '' }}</td>
+    </tr>
+    {% endif %}
+  {% endfor %}
+</table>
 {% endblock %}
