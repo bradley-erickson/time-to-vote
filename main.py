@@ -775,3 +775,108 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+
+
+# ---- Scoreboard: manual tally of points per player per question ----
+
+SCORES_FILE = utils.DATA_DIR / "scores.json"
+
+
+def load_scores():
+    if SCORES_FILE.exists():
+        return json.loads(SCORES_FILE.read_text())
+    return {"custom": [], "scores": {}}
+
+
+def save_scores(data):
+    SCORES_FILE.write_text(json.dumps(data, indent=2))
+
+
+def score_rows(data):
+    rows, seen = [], set()
+    for r in get_rounds():
+        for q in r["questions"]:
+            key = SERIES_ALIASES.get(q["id"], q["id"])
+            if key not in seen:
+                seen.add(key)
+                rows.append({"key": key, "label": q["prompt"]})
+    rows += [{"key": f"custom:{label}", "label": label} for label in data["custom"]]
+    return rows
+
+
+def placement_points():
+    """Old-style placement from history: each vote-out event is one step, and
+    each swap/merge is a skipped step, so first out = 1 and everyone left
+    shares the next number. Returns ({contestant_id: points}, next_points)
+    where next_points is what everyone still in the game is currently worth."""
+    points, step = {}, 1
+    for event in get_history():
+        label = (event.get("label") or "").lower()
+        if event.get("type") == "vote_out":
+            for cid in event.get("contestants", []):
+                points[cid] = step
+            step += 1
+        elif "swap" in label or "merge" in label:
+            step += 1
+    for c in get_active_contestants():
+        points[c["id"]] = step
+    return points, step
+
+
+def player_picks(rows):
+    """{row_key: {player: [contestant ids]}} using each player's latest-stage picks."""
+    rounds = get_rounds()
+    keys = {r["key"] for r in rows}
+    out = {}
+    for entry in build_results_series(rounds):
+        if entry["id"] not in keys:
+            continue
+        per_player = {}
+        for group in entry["groups"]:
+            for e in group["entries"]:
+                stage_picks = per_player.setdefault(e["player"], {}).setdefault(e["stage"], [])
+                stage_picks.append(group["c"]["id"])
+        out[entry["id"]] = {
+            player: stages[next(st for st in reversed(entry["stages"]) if st in stages)]
+            for player, stages in per_player.items()
+        }
+    return out
+
+
+@app.get("/scores")
+def scores_page(request: Request):
+    data = load_scores()
+    rows = score_rows(data)
+    placement, _ = placement_points()
+    return templates.TemplateResponse(
+        request, "scores.html",
+        {
+            "players": get_players(), "rows": rows, "scores": data["scores"],
+            "placement": placement, "picks": player_picks(rows),
+            "contestants": get_contestants(),
+        },
+    )
+
+
+@app.post("/scores/set")
+async def scores_set(request: Request):
+    body = await request.json()
+    data = load_scores()
+    try:
+        value = float(body["value"])
+    except (TypeError, ValueError, KeyError):
+        value = 0
+    data["scores"].setdefault(body["key"], {})[body["player"]] = value
+    save_scores(data)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/scores/row")
+async def scores_add_row(request: Request):
+    form = await request.form()
+    label = (form.get("label") or "").strip()
+    data = load_scores()
+    if label and label not in data["custom"]:
+        data["custom"].append(label)
+        save_scores(data)
+    return RedirectResponse("/scores", status_code=303)
