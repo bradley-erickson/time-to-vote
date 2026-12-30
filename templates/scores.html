@@ -4,75 +4,51 @@
 {% block content %}
 <a class="back-link" href="/">&larr; Home</a>
 <h1>Scoreboard</h1>
-<p class="subtitle">Type points in any cell (use − for deductions). Saves automatically.</p>
+<p class="subtitle">Placement points for your Final 3 and winner picks (first out = 1, swaps and the merge skip a number), plus a bonus to whoever's title pick has the most titles.</p>
+
+<label style="display:block;margin:1rem 0">Title bonus: <input id="bonus" type="number" value="3" min="0" style="width:4rem;padding:.3rem;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
+
+{% macro chips(list, show_titles=false) %}{% for x in list %}<span style="display:inline-block;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:.15rem .5rem;margin:.1rem">{{ x.name }} <b style="color:var(--accent)">{% if show_titles %}{{ x.titles }}{% else %}{{ x.points }}{% endif %}</b></span>{% else %}<span style="color:var(--text-dim)">–</span>{% endfor %}{% endmacro %}
 
 <div id="leader" style="display:flex;gap:.75rem;flex-wrap:wrap;margin:1rem 0"></div>
 
 <div style="overflow-x:auto">
-<table id="grid" style="border-collapse:collapse;width:100%">
-  <thead><tr><th style="text-align:left;padding:.4rem">Question</th>
-    {% for p in players %}<th style="padding:.4rem">{{ p }}</th>{% endfor %}</tr></thead>
+<table style="border-collapse:collapse;width:100%">
+  <thead><tr>
+    <th style="text-align:left;padding:.4rem">Player</th>
+    <th style="text-align:left;padding:.4rem">Final 3 picks</th>
+    <th style="text-align:left;padding:.4rem">Winner pick</th>
+    <th style="text-align:left;padding:.4rem">Title pick (titles)</th>
+    <th style="padding:.4rem">Total</th>
+  </tr></thead>
   <tbody>
-  {% for row in rows %}
-    <tr style="border-top:1px solid var(--border)">
-      <td style="padding:.4rem">{{ row.label }}
-        {% if picks.get(row.key) %}<button type="button" class="fill" data-key="{{ row.key }}" title="Fill each player's cell with the placement points of who they picked" style="margin-left:.4rem;font-size:.75rem">Fill from placement</button>{% endif %}</td>
-      {% for p in players %}
-      <td style="padding:.2rem"><input type="number" step="any" inputmode="decimal"
-        data-key="{{ row.key }}" data-player="{{ p }}"
-        value="{{ scores.get(row.key, {}).get(p, '') | string | replace('.0','') }}"
-        style="width:4.5rem;padding:.4rem;font-size:1rem;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px"></td>
-      {% endfor %}
+  {% for r in rows %}
+    <tr class="prow" data-player="{{ r.player }}" data-base="{{ r.final3_pts + r.winner_pts }}" data-titles="{{ r.titles }}" style="border-top:1px solid var(--border)">
+      <td style="padding:.5rem"><b>{{ r.player }}</b></td>
+      <td style="padding:.5rem">{{ chips(r.final3) }} <span style="color:var(--text-dim)">= {{ r.final3_pts }}</span></td>
+      <td style="padding:.5rem">{{ chips(r.winner) }}</td>
+      <td style="padding:.5rem">{{ chips(r.title, true) }}</td>
+      <td class="total" style="padding:.5rem;font-weight:700;color:var(--accent);text-align:center;font-size:1.2rem"></td>
     </tr>
   {% endfor %}
   </tbody>
-  <tfoot><tr style="border-top:2px solid var(--accent)"><td style="padding:.4rem"><b>Total</b></td>
-    {% for p in players %}<td class="total" data-player="{{ p }}" style="padding:.4rem;font-weight:700;color:var(--accent);text-align:center"></td>{% endfor %}</tr></tfoot>
 </table>
 </div>
 
-<details style="margin-top:1.5rem"><summary>Placement points by contestant (from history)</summary>
-  <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.6rem">
-  {% for c in contestants|sort(attribute='name') %}
-    <span style="background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:.25rem .6rem">{{ c.first_name or c.name }} <b style="color:var(--accent)">{{ placement.get(c.id, '–') }}</b></span>
-  {% endfor %}</div>
-</details>
-
-<form method="post" action="/scores/row" style="margin-top:1.5rem;display:flex;gap:.5rem">
-  <input name="label" placeholder="Add a row (e.g. Bonus: called the winner)" style="flex:1;padding:.5rem;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px">
-  <button type="submit">Add row</button>
-</form>
-
 <script>
-const inputs = [...document.querySelectorAll('#grid input')];
+const rows = [...document.querySelectorAll('.prow')];
 function recompute() {
-  const totals = {};
-  inputs.forEach(i => totals[i.dataset.player] = (totals[i.dataset.player] || 0) + (parseFloat(i.value) || 0));
-  document.querySelectorAll('.total').forEach(t => t.textContent = totals[t.dataset.player] || 0);
-  const ranked = Object.entries(totals).sort((a, b) => b[1] - a[1]);
-  document.getElementById('leader').innerHTML = ranked.map(([p, s], n) =>
+  const bonus = parseFloat(document.getElementById('bonus').value) || 0;
+  const top = Math.max(0, ...rows.map(r => +r.dataset.titles));
+  const totals = rows.map(r => {
+    const t = +r.dataset.base + (top > 0 && +r.dataset.titles === top ? bonus : 0);
+    r.querySelector('.total').textContent = t;
+    return [r.dataset.player, t];
+  }).sort((a, b) => b[1] - a[1]);
+  document.getElementById('leader').innerHTML = totals.map(([p, s], n) =>
     `<div style="background:var(--panel);border:1px solid ${n ? 'var(--border)' : 'var(--accent)'};border-radius:8px;padding:.5rem .9rem"><b>${n + 1}. ${p}</b> &nbsp;${s}</div>`).join('');
 }
-inputs.forEach(i => i.addEventListener('input', () => {
-  recompute();
-  fetch('/scores/set', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({key: i.dataset.key, player: i.dataset.player, value: i.value})});
-}));
-const placement = {{ placement | to_json | safe }};
-const picks = {{ picks | to_json | safe }};
-function save(i) {
-  fetch('/scores/set', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({key: i.dataset.key, player: i.dataset.player, value: i.value})});
-}
-document.querySelectorAll('.fill').forEach(b => b.addEventListener('click', () => {
-  const key = b.dataset.key;
-  inputs.filter(i => i.dataset.key === key).forEach(i => {
-    const ids = (picks[key] || {})[i.dataset.player] || [];
-    i.value = ids.reduce((sum, id) => sum + (placement[id] || 0), 0);
-    save(i);
-  });
-  recompute();
-}));
+document.getElementById('bonus').addEventListener('input', recompute);
 recompute();
 </script>
 {% endblock %}

@@ -777,38 +777,12 @@ if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
 
 
-# ---- Scoreboard: manual tally of points per player per question ----
-
-SCORES_FILE = utils.DATA_DIR / "scores.json"
-
-
-def load_scores():
-    if SCORES_FILE.exists():
-        return json.loads(SCORES_FILE.read_text())
-    return {"custom": [], "scores": {}}
-
-
-def save_scores(data):
-    SCORES_FILE.write_text(json.dumps(data, indent=2))
-
-
-def score_rows(data):
-    rows, seen = [], set()
-    for r in get_rounds():
-        for q in r["questions"]:
-            key = SERIES_ALIASES.get(q["id"], q["id"])
-            if key not in seen:
-                seen.add(key)
-                rows.append({"key": key, "label": q["prompt"]})
-    rows += [{"key": f"custom:{label}", "label": label} for label in data["custom"]]
-    return rows
-
+# ---- Scoreboard: placement points for Final 3 + winner picks, plus a title bonus ----
 
 def placement_points():
     """Old-style placement from history: each vote-out event is one step, and
     each swap/merge is a skipped step, so first out = 1 and everyone left
-    shares the next number. Returns ({contestant_id: points}, next_points)
-    where next_points is what everyone still in the game is currently worth."""
+    shares the next number."""
     points, step = {}, 1
     for event in get_history():
         label = (event.get("label") or "").lower()
@@ -820,63 +794,54 @@ def placement_points():
             step += 1
     for c in get_active_contestants():
         points[c["id"]] = step
-    return points, step
+    return points
 
 
-def player_picks(rows):
-    """{row_key: {player: [contestant ids]}} using each player's latest-stage picks."""
-    rounds = get_rounds()
-    keys = {r["key"] for r in rows}
-    out = {}
-    for entry in build_results_series(rounds):
-        if entry["id"] not in keys:
-            continue
-        per_player = {}
-        for group in entry["groups"]:
-            for e in group["entries"]:
-                stage_picks = per_player.setdefault(e["player"], {}).setdefault(e["stage"], [])
-                stage_picks.append(group["c"]["id"])
-        out[entry["id"]] = {
-            player: stages[next(st for st in reversed(entry["stages"]) if st in stages)]
-            for player, stages in per_player.items()
-        }
-    return out
+def title_counts():
+    """How many episode titles each contestant has, from history 'Title' events."""
+    counts = {}
+    for event in get_history():
+        if (event.get("label") or "").strip().lower() == "title":
+            for cid in event.get("contestants", []):
+                counts[cid] = counts.get(cid, 0) + 1
+    return counts
+
+
+def latest_picks(question_id):
+    """{player: [contestant ids]} from each player's most recent stage for a question."""
+    entry = next((e for e in build_results_series(get_rounds()) if e["id"] == question_id), None)
+    if not entry:
+        return {}
+    per_player = {}
+    for group in entry["groups"]:
+        for e in group["entries"]:
+            per_player.setdefault(e["player"], {}).setdefault(e["stage"], []).append(group["c"]["id"])
+    return {
+        player: stages[next(st for st in reversed(entry["stages"]) if st in stages)]
+        for player, stages in per_player.items()
+    }
 
 
 @app.get("/scores")
 def scores_page(request: Request):
-    data = load_scores()
-    rows = score_rows(data)
-    placement, _ = placement_points()
-    return templates.TemplateResponse(
-        request, "scores.html",
-        {
-            "players": get_players(), "rows": rows, "scores": data["scores"],
-            "placement": placement, "picks": player_picks(rows),
-            "contestants": get_contestants(),
-        },
-    )
+    placement = placement_points()
+    titles = title_counts()
+    contestants = {c["id"]: c for c in get_contestants()}
+    final3, winner, title_pick = latest_picks("final_three"), latest_picks("winner"), latest_picks("episode_titles")
 
+    def view(cid):
+        c = contestants.get(cid, {"name": cid, "first_name": cid, "image": None})
+        return {"name": c.get("first_name") or c["name"], "image": c.get("image"), "points": placement.get(cid, 0)}
 
-@app.post("/scores/set")
-async def scores_set(request: Request):
-    body = await request.json()
-    data = load_scores()
-    try:
-        value = float(body["value"])
-    except (TypeError, ValueError, KeyError):
-        value = 0
-    data["scores"].setdefault(body["key"], {})[body["player"]] = value
-    save_scores(data)
-    return JSONResponse({"ok": True})
-
-
-@app.post("/scores/row")
-async def scores_add_row(request: Request):
-    form = await request.form()
-    label = (form.get("label") or "").strip()
-    data = load_scores()
-    if label and label not in data["custom"]:
-        data["custom"].append(label)
-        save_scores(data)
-    return RedirectResponse("/scores", status_code=303)
+    rows = []
+    for player in get_players():
+        f3 = [view(cid) for cid in final3.get(player, [])]
+        w = [view(cid) for cid in winner.get(player, [])]
+        t = [{**view(cid), "titles": titles.get(cid, 0)} for cid in title_pick.get(player, [])]
+        rows.append({
+            "player": player, "final3": f3, "winner": w, "title": t,
+            "final3_pts": sum(x["points"] for x in f3),
+            "winner_pts": sum(x["points"] for x in w),
+            "titles": sum(x["titles"] for x in t),
+        })
+    return templates.TemplateResponse(request, "scores.html", {"rows": rows})
