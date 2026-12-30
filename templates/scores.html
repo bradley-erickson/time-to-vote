@@ -4,7 +4,7 @@
 {% block content %}
 <a class="back-link" href="/">&larr; Home</a>
 <h1>Scoreboard</h1>
-<p class="subtitle">Placement points for your Final 3 and winner picks (first out = 1, swaps and the merge skip a number), plus a bonus to whoever's title pick has the most titles.</p>
+<p class="subtitle">Placement points for your Final 3 and winner picks at each stage, scored separately (first out = 1, swaps and the merge skip a number), plus a bonus to whoever's title pick has the most titles.</p>
 
 <label style="display:block;margin:1rem 0">Title bonus: <input id="bonus" type="number" value="3" min="0" style="width:4rem;padding:.3rem;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
 
@@ -16,18 +16,21 @@
 <table style="border-collapse:collapse;width:100%">
   <thead><tr>
     <th style="text-align:left;padding:.4rem">Player</th>
-    <th style="text-align:left;padding:.4rem">Final 3 picks</th>
-    <th style="text-align:left;padding:.4rem">Winner pick</th>
+    {% for st in stages %}<th style="text-align:left;padding:.4rem">{{ st }} <small style="color:var(--text-dim)">(Final 3 + winner)</small></th>{% endfor %}
     <th style="text-align:left;padding:.4rem">Title pick (titles)</th>
     <th style="padding:.4rem">Total</th>
   </tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr class="prow" data-player="{{ r.player }}" data-base="{{ r.final3_pts + r.winner_pts }}" data-titles="{{ r.titles }}" style="border-top:1px solid var(--border)">
+    <tr class="prow" data-player="{{ r.player }}" data-base="{{ r.stage_total }}" data-titles="{{ r.titles }}" style="border-top:1px solid var(--border)">
       <td style="padding:.5rem"><b>{{ r.player }}</b></td>
-      <td style="padding:.5rem">{{ chips(r.final3) }} <span style="color:var(--text-dim)">= {{ r.final3_pts }}</span></td>
-      <td style="padding:.5rem">{{ chips(r.winner) }}</td>
-      <td style="padding:.5rem">{{ chips(r.title, true) }}</td>
+      {% for c in r.cells %}
+      <td style="padding:.5rem;vertical-align:top">
+        <div style="font-weight:700;color:var(--accent);font-size:1.1rem">{{ c.points }}</div>
+        {{ chips(c.final3) }}<br>{% if c.winner %}&#127942; {{ chips(c.winner) }}{% endif %}
+      </td>
+      {% endfor %}
+      <td style="padding:.5rem;vertical-align:top">{{ chips(r.title, true) }}</td>
       <td class="total" style="padding:.5rem;font-weight:700;color:var(--accent);text-align:center;font-size:1.2rem"></td>
     </tr>
   {% endfor %}

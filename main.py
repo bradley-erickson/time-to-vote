@@ -807,19 +807,15 @@ def title_counts():
     return counts
 
 
-def latest_picks(question_id):
-    """{player: [contestant ids]} from each player's most recent stage for a question."""
+def picks_by_stage(question_id):
+    """{player: {stage label: [contestant ids]}} for a question, every stage it was asked."""
     entry = next((e for e in build_results_series(get_rounds()) if e["id"] == question_id), None)
-    if not entry:
-        return {}
-    per_player = {}
-    for group in entry["groups"]:
-        for e in group["entries"]:
-            per_player.setdefault(e["player"], {}).setdefault(e["stage"], []).append(group["c"]["id"])
-    return {
-        player: stages[next(st for st in reversed(entry["stages"]) if st in stages)]
-        for player, stages in per_player.items()
-    }
+    out = {}
+    if entry:
+        for group in entry["groups"]:
+            for e in group["entries"]:
+                out.setdefault(e["player"], {}).setdefault(e["stage"], []).append(group["c"]["id"])
+    return out
 
 
 @app.get("/scores")
@@ -827,21 +823,25 @@ def scores_page(request: Request):
     placement = placement_points()
     titles = title_counts()
     contestants = {c["id"]: c for c in get_contestants()}
-    final3, winner, title_pick = latest_picks("final_three"), latest_picks("winner"), latest_picks("episode_titles")
+    final3, winner, title_pick = picks_by_stage("final_three"), picks_by_stage("winner"), picks_by_stage("episode_titles")
+    stages = [r.get("short") or r["title"] for r in get_rounds()]
+    stages = [st for st in stages if any(st in d for p in (final3, winner) for d in p.values())]
 
     def view(cid):
         c = contestants.get(cid, {"name": cid, "first_name": cid, "image": None})
-        return {"name": c.get("first_name") or c["name"], "image": c.get("image"), "points": placement.get(cid, 0)}
+        return {"name": c.get("first_name") or c["name"], "points": placement.get(cid, 0), "titles": titles.get(cid, 0)}
 
     rows = []
     for player in get_players():
-        f3 = [view(cid) for cid in final3.get(player, [])]
-        w = [view(cid) for cid in winner.get(player, [])]
-        t = [{**view(cid), "titles": titles.get(cid, 0)} for cid in title_pick.get(player, [])]
+        cells = []
+        for st in stages:
+            f3 = [view(cid) for cid in final3.get(player, {}).get(st, [])]
+            w = [view(cid) for cid in winner.get(player, {}).get(st, [])]
+            cells.append({"final3": f3, "winner": w, "points": sum(x["points"] for x in f3 + w)})
+        t = [view(cid) for cid in next(reversed(title_pick.get(player, {}).values()), [])]
         rows.append({
-            "player": player, "final3": f3, "winner": w, "title": t,
-            "final3_pts": sum(x["points"] for x in f3),
-            "winner_pts": sum(x["points"] for x in w),
+            "player": player, "cells": cells, "title": t,
+            "stage_total": sum(c["points"] for c in cells),
             "titles": sum(x["titles"] for x in t),
         })
-    return templates.TemplateResponse(request, "scores.html", {"rows": rows})
+    return templates.TemplateResponse(request, "scores.html", {"rows": rows, "stages": stages})
