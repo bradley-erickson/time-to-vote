@@ -2,56 +2,50 @@
 {% block title %}Scores · Time to Vote{% endblock %}
 {% block main_class %}main-wide{% endblock %}
 {% block content %}
+<style>
+  .score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; margin-top: 1.25rem; }
+  .score-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.1rem; }
+  .score-card.first { border-color: var(--accent); }
+  .score-head { display: flex; align-items: baseline; gap: .6rem; padding-bottom: .6rem; border-bottom: 1px solid var(--border); }
+  .score-rank { color: var(--text-dim); font-size: 1.1rem; }
+  .score-name { font-size: 1.4rem; font-weight: 700; flex: 1; }
+  .score-total { font-size: 2rem; font-weight: 800; color: var(--accent); }
+  .score-line { display: flex; gap: .8rem; align-items: baseline; padding: .6rem 0; border-bottom: 1px solid var(--border); font-size: 1.05rem; }
+  .score-line:last-child { border-bottom: 0; }
+  .score-label { width: 4.5rem; flex: none; color: var(--text-dim); text-transform: uppercase; font-size: .8rem; letter-spacing: .05em; }
+  .score-picks { flex: 1; line-height: 1.4; }
+  .score-picks .win { color: var(--accent); white-space: nowrap; }
+  .score-pts { font-weight: 700; min-width: 2.5rem; text-align: right; }
+  .score-bonus { color: var(--ok); }
+</style>
 <a class="back-link" href="/">&larr; Home</a>
 <h1>Scoreboard</h1>
-<p class="subtitle">Placement points for your Final 3 and winner picks at each stage, scored separately (first out = 1, swaps and the merge skip a number), plus a bonus to whoever's title pick has the most titles.</p>
+<p class="subtitle">Each stage is scored on its own: Final 3 and winner picks earn the placement of who they picked (first out = 1; swaps and the merge skip a number). Whoever's title pick has the most titles gets a +{{ bonus }} bonus.</p>
 
-<label style="display:block;margin:1rem 0">Title bonus: <input id="bonus" type="number" value="3" min="0" style="width:4rem;padding:.3rem;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px"></label>
-
-{% macro chips(list, show_titles=false) %}{% for x in list %}<span style="display:inline-block;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:.15rem .5rem;margin:.1rem">{{ x.name }} <b style="color:var(--accent)">{% if show_titles %}{{ x.titles }}{% else %}{{ x.points }}{% endif %}</b></span>{% else %}<span style="color:var(--text-dim)">–</span>{% endfor %}{% endmacro %}
-
-<div id="leader" style="display:flex;gap:.75rem;flex-wrap:wrap;margin:1rem 0"></div>
-
-<div style="overflow-x:auto">
-<table style="border-collapse:collapse;width:100%">
-  <thead><tr>
-    <th style="text-align:left;padding:.4rem">Player</th>
-    {% for st in stages %}<th style="text-align:left;padding:.4rem">{{ st }} <small style="color:var(--text-dim)">(Final 3 + winner)</small></th>{% endfor %}
-    <th style="text-align:left;padding:.4rem">Title pick (titles)</th>
-    <th style="padding:.4rem">Total</th>
-  </tr></thead>
-  <tbody>
-  {% for r in rows %}
-    <tr class="prow" data-player="{{ r.player }}" data-base="{{ r.stage_total }}" data-titles="{{ r.titles }}" style="border-top:1px solid var(--border)">
-      <td style="padding:.5rem"><b>{{ r.player }}</b></td>
-      {% for c in r.cells %}
-      <td style="padding:.5rem;vertical-align:top">
-        <div style="font-weight:700;color:var(--accent);font-size:1.1rem">{{ c.points }}</div>
-        {{ chips(c.final3) }}<br>{% if c.winner %}&#127942; {{ chips(c.winner) }}{% endif %}
-      </td>
-      {% endfor %}
-      <td style="padding:.5rem;vertical-align:top">{{ chips(r.title, true) }}</td>
-      <td class="total" style="padding:.5rem;font-weight:700;color:var(--accent);text-align:center;font-size:1.2rem"></td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="score-grid">
+{% for r in rows %}
+  <section class="score-card{% if r.rank == 1 %} first{% endif %}">
+    <div class="score-head">
+      <span class="score-rank">#{{ r.rank }}</span>
+      <span class="score-name">{{ r.player }}</span>
+      <span class="score-total">{{ r.total }}</span>
+    </div>
+    {% for c in r.cells %}
+    <div class="score-line">
+      <span class="score-label">{{ c.stage }}</span>
+      <span class="score-picks">
+        {% if c.final3 %}{{ c.final3 | join(' · ') }}{% if c.winner %}<br>{% endif %}{% endif %}
+        {% if c.winner %}<span class="win">&#127942; {{ c.winner | join(', ') }}</span>{% endif %}
+      </span>
+      <span class="score-pts">{{ c.points }}</span>
+    </div>
+    {% endfor %}
+    <div class="score-line">
+      <span class="score-label">Titles</span>
+      <span class="score-picks">{% if r.title_names %}{{ r.title_names | join(', ') }} &middot; {{ r.titles }} title{{ '' if r.titles == 1 else 's' }}{% else %}<span style="color:var(--text-dim)">no pick</span>{% endif %}</span>
+      <span class="score-pts{% if r.bonus %} score-bonus{% endif %}">{% if r.bonus %}+{{ r.bonus }}{% else %}0{% endif %}</span>
+    </div>
+  </section>
+{% endfor %}
 </div>
-
-<script>
-const rows = [...document.querySelectorAll('.prow')];
-function recompute() {
-  const bonus = parseFloat(document.getElementById('bonus').value) || 0;
-  const top = Math.max(0, ...rows.map(r => +r.dataset.titles));
-  const totals = rows.map(r => {
-    const t = +r.dataset.base + (top > 0 && +r.dataset.titles === top ? bonus : 0);
-    r.querySelector('.total').textContent = t;
-    return [r.dataset.player, t];
-  }).sort((a, b) => b[1] - a[1]);
-  document.getElementById('leader').innerHTML = totals.map(([p, s], n) =>
-    `<div style="background:var(--panel);border:1px solid ${n ? 'var(--border)' : 'var(--accent)'};border-radius:8px;padding:.5rem .9rem"><b>${n + 1}. ${p}</b> &nbsp;${s}</div>`).join('');
-}
-document.getElementById('bonus').addEventListener('input', recompute);
-recompute();
-</script>
 {% endblock %}

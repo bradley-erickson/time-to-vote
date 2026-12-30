@@ -819,7 +819,7 @@ def picks_by_stage(question_id):
 
 
 @app.get("/scores")
-def scores_page(request: Request):
+def scores_page(request: Request, bonus: int = 3):
     placement = placement_points()
     titles = title_counts()
     contestants = {c["id"]: c for c in get_contestants()}
@@ -827,21 +827,37 @@ def scores_page(request: Request):
     stages = [r.get("short") or r["title"] for r in get_rounds()]
     stages = [st for st in stages if any(st in d for p in (final3, winner) for d in p.values())]
 
-    def view(cid):
-        c = contestants.get(cid, {"name": cid, "first_name": cid, "image": None})
-        return {"name": c.get("first_name") or c["name"], "points": placement.get(cid, 0), "titles": titles.get(cid, 0)}
+    def name(cid):
+        c = contestants.get(cid, {"name": cid})
+        return c.get("first_name") or c["name"]
 
     rows = []
     for player in get_players():
         cells = []
         for st in stages:
-            f3 = [view(cid) for cid in final3.get(player, {}).get(st, [])]
-            w = [view(cid) for cid in winner.get(player, {}).get(st, [])]
-            cells.append({"final3": f3, "winner": w, "points": sum(x["points"] for x in f3 + w)})
-        t = [view(cid) for cid in next(reversed(title_pick.get(player, {}).values()), [])]
+            f3 = final3.get(player, {}).get(st, [])
+            w = winner.get(player, {}).get(st, [])
+            cells.append({
+                "stage": st,
+                "final3": [name(c) for c in f3],
+                "winner": [name(c) for c in w],
+                "points": sum(placement.get(c, 0) for c in f3 + w),
+            })
+        t_ids = next(reversed(title_pick.get(player, {}).values()), [])
         rows.append({
-            "player": player, "cells": cells, "title": t,
+            "player": player, "cells": cells,
+            "title_names": [name(c) for c in t_ids],
+            "titles": sum(titles.get(c, 0) for c in t_ids),
             "stage_total": sum(c["points"] for c in cells),
-            "titles": sum(x["titles"] for x in t),
         })
-    return templates.TemplateResponse(request, "scores.html", {"rows": rows, "stages": stages})
+    top = max((r["titles"] for r in rows), default=0)
+    for r in rows:
+        r["bonus"] = bonus if top > 0 and r["titles"] == top else 0
+        r["total"] = r["stage_total"] + r["bonus"]
+    rows.sort(key=lambda r: (-r["total"], r["player"]))
+    rank = 0
+    for i, r in enumerate(rows):
+        if i == 0 or r["total"] != rows[i - 1]["total"]:
+            rank = i + 1
+        r["rank"] = rank
+    return templates.TemplateResponse(request, "scores.html", {"rows": rows, "bonus": bonus})
